@@ -5,10 +5,10 @@ import { randomToken, sha256Hex } from '../lib/crypto'
 import { MAX_FILE_BYTES, MAX_FILES, MAX_TEXT_CHARS, formatBytes, saveBlob } from '../lib/files'
 import { Card } from '../components/Chrome'
 import { CopyButton } from '../components/CopyButton'
-import { ProgressBar } from '../components/ProgressBar'
+import { ProgressBar, Rate } from '../components/ProgressBar'
 
 interface Entry { key: string; room: ProShareRoom; peer: PeerInfo; via: 'nearby' | 'paired'; label: string }
-interface Outgoing { id: string; name: string; to: string; progress: number; status: 'sending' | 'done' | 'failed'; error?: string }
+interface Outgoing { id: string; name: string; to: string; progress: number; size?: number; startedAt?: number; status: 'waiting' | 'sending' | 'done' | 'failed' | 'declined'; error?: string }
 interface Got { id: string; from: string; text: string; ts: number }
 
 export function Devices() {
@@ -42,7 +42,7 @@ export function Devices() {
         onPending: () => {},
         onPeers: (p: PeerInfo[]) => setPeersByRoom(s => ({ ...s, [key]: p })),
         onFileStart: (f: IncomingFile) => setFiles(fs => [...fs.filter(x => x.meta.id !== f.meta.id), f]),
-        onFileProgress: (id: string, progress: number) => setFiles(fs => fs.map(x => x.meta.id === id ? { ...x, progress } : x)),
+        onFileProgress: (id: string, progress: number, startedAt?: number) => setFiles(fs => fs.map(x => x.meta.id === id ? { ...x, progress, startedAt } : x)),
         onFileDone: (f: IncomingFile) => setFiles(fs => fs.map(x => x.meta.id === f.meta.id ? f : x)),
         onText: (m: ChatMsg) => setTexts(c => [...c.slice(-99), m]),
         onError: setNotice,
@@ -84,12 +84,20 @@ export function Devices() {
     for (const file of ok) {
       const buf = await file.arrayBuffer()
       const meta: FileMeta = { id: randomToken(8), name: file.name, size: file.size, type: file.type || 'application/octet-stream', sha256: await sha256Hex(buf) }
-      setOutgoing(o => [...o, { id: meta.id, name: file.name, to: sel.peer.name, progress: 0, status: 'sending' }])
-      sel.room.sendFile(sel.peer.id, file, meta, p => setOutgoing(o => o.map(x => x.id === meta.id ? { ...x, progress: p } : x)))
+      setOutgoing(o => [...o, { id: meta.id, name: file.name, to: sel.peer.name, progress: 0, size: file.size, status: 'waiting' }])
+      sel.room.sendFile(sel.peer.id, file, meta, (p, startedAt) => setOutgoing(o => o.map(x => x.id === meta.id ? { ...x, progress: p, startedAt } : x)), () => setOutgoing(o => o.map(x => x.id === meta.id ? { ...x, status: 'sending' } : x)))
         .then(() => setOutgoing(o => o.map(x => x.id === meta.id ? { ...x, progress: 1, status: 'done' } : x)))
-        .catch(e => setOutgoing(o => o.map(x => x.id === meta.id ? { ...x, status: 'failed', error: String(e) } : x)))
+        .catch(e => { const dec = /declined by the receiver/.test(String(e)); setOutgoing(o => o.map(x => x.id === meta.id ? { ...x, status: dec ? 'declined' : 'failed', error: dec ? undefined : String(e) } : x)) })
     }
   }, [sel])
+
+  const answer = useCallback((f: IncomingFile, accept: boolean) => {
+    const e = entries.find(x => x.peer.id === f.peerId)
+    setFiles(fs => fs.map(x => x.meta.id === f.meta.id ? { ...x, status: accept ? 'receiving' : 'declined' } : x))
+    e?.room.respondFile(f.peerId ?? '', f.meta.id, accept).catch(err => {
+      setFiles(fs => fs.map(x => x.meta.id === f.meta.id ? { ...x, status: 'failed', error: String(err) } : x))
+    })
+  }, [entries])
 
   const sendText = useCallback(async () => {
     const t = text.trim()
@@ -184,8 +192,9 @@ export function Devices() {
             )}
             {outgoing.map(o => (
               <div key={o.id} className="text-sm space-y-1">
-                <div className="flex justify-between gap-3"><span className="truncate">{o.name} &rarr; {o.to}</span><span className="text-[--color-mut] shrink-0">{o.status === 'done' ? 'sent' : o.status === 'failed' ? 'failed' : `${Math.round(o.progress * 100)}%`}</span></div>
+                <div className="flex justify-between gap-3"><span className="truncate">{o.name} &rarr; {o.to}</span><span className="text-[--color-mut] shrink-0">{o.status === 'done' ? 'sent' : o.status === 'failed' ? 'failed' : o.status === 'declined' ? 'declined' : o.status === 'waiting' ? 'waiting for them to accept' : `${Math.round(o.progress * 100)}%`}</span></div>
                 {o.status === 'sending' && <ProgressBar value={o.progress} />}
+                {o.status === 'sending' && o.size !== undefined && <Rate size={o.size} progress={o.progress} startedAt={o.startedAt} />}
                 {o.error && <div className="text-xs text-[--color-bad]">{o.error}</div>}
               </div>
             ))}
@@ -203,9 +212,19 @@ export function Devices() {
                 <span className="truncate">{f.meta.name}</span>
                 {f.status === 'done' ? <span className="flex items-center gap-2 shrink-0"><span className="pill pill-ok">verified</span>{f.data && <button type="button" className="btn btn-ghost" onClick={() => saveBlob(f.data!, f.meta.name, f.meta.type)}>Download</button>}</span>
                   : f.status === 'failed' ? <span className="pill pill-bad shrink-0">failed</span>
+                  : f.status === 'declined' ? <span className="pill pill-warn shrink-0">declined</span>
+                  : f.status === 'offered' ? <span className="pill pill-warn shrink-0">waiting for you</span>
                   : <span className="text-[--color-mut] shrink-0">{Math.round(f.progress * 100)}%</span>}
               </div>
               {(f.status === 'receiving' || f.status === 'verifying') && <ProgressBar value={f.progress} />}
+              {f.status === 'receiving' && <Rate size={f.meta.size} progress={f.progress} startedAt={f.startedAt} />}
+                {f.status === 'offered' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-xs text-[--color-mut] flex-1">Wants to send you this file. Nothing is received until you accept.</span>
+                    <button type="button" className="btn btn-ok" onClick={() => answer(f, true)}>Accept</button>
+                    <button type="button" className="btn btn-danger" onClick={() => answer(f, false)}>Decline</button>
+                  </div>
+                )}
               {f.error && <div className="text-xs text-[--color-bad]">{f.error}</div>}
               <div className="text-xs text-[--color-mut]">{formatBytes(f.meta.size)}</div>
             </div>

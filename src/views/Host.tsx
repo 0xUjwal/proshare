@@ -8,9 +8,9 @@ import { formatCode } from '../lib/codes'
 import { Card } from '../components/Chrome'
 import { Qr } from '../components/Qr'
 import { deviceName, newSecret, savePair } from '../lib/pairs'
-import { ProgressBar } from '../components/ProgressBar'
+import { ProgressBar, Rate } from '../components/ProgressBar'
 
-interface Outgoing { meta: FileMeta; target: string; targetName: string; progress: number; status: 'sending' | 'done' | 'failed'; error?: string }
+interface Outgoing { meta: FileMeta; target: string; targetName: string; progress: number; startedAt?: number; status: 'waiting' | 'sending' | 'done' | 'failed' | 'declined'; error?: string }
 
 export function Host({ roomCode }: { roomCode: string }) {
   const [joinLink] = useState(() => `${location.origin}${location.pathname}#/join/${encodeURIComponent(roomCode)}`)
@@ -83,13 +83,14 @@ export function Host({ roomCode }: { roomCode: string }) {
       }
       for (const peerId of targets) {
         const targetName = peers.find(p => p.id === peerId)?.name ?? 'peer'
-        setOutgoing(o => [...o, { meta, target: peerId, targetName, progress: 0, status: 'sending' }])
-        room.sendFile(peerId, file, meta, p => {
-          setOutgoing(o => o.map(x => x.meta.id === meta.id && x.target === peerId ? { ...x, progress: p } : x))
-        }).then(() => {
+        setOutgoing(o => [...o, { meta, target: peerId, targetName, progress: 0, status: 'waiting' }])
+        room.sendFile(peerId, file, meta, (p, startedAt) => {
+          setOutgoing(o => o.map(x => x.meta.id === meta.id && x.target === peerId ? { ...x, progress: p, startedAt } : x))
+        }, () => setOutgoing(o => o.map(x => x.meta.id === meta.id && x.target === peerId ? { ...x, status: 'sending' } : x))).then(() => {
           setOutgoing(o => o.map(x => x.meta.id === meta.id && x.target === peerId ? { ...x, progress: 1, status: 'done' } : x))
         }).catch(e => {
-          setOutgoing(o => o.map(x => x.meta.id === meta.id && x.target === peerId ? { ...x, status: 'failed', error: String(e) } : x))
+          const declined = /declined by the receiver/.test(String(e))
+          setOutgoing(o => o.map(x => x.meta.id === meta.id && x.target === peerId ? { ...x, status: declined ? 'declined' : 'failed', error: declined ? undefined : String(e) } : x))
         })
       }
     }
@@ -257,9 +258,13 @@ export function Host({ roomCode }: { roomCode: string }) {
                   <span className="truncate">{o.meta.name} <span className="text-[--color-mut]">&rarr; {o.targetName}</span></span>
                   {o.status === 'done' ? <span className="pill pill-ok shrink-0">sent</span>
                     : o.status === 'failed' ? <span className="pill pill-bad shrink-0">failed</span>
+                    : o.status === 'declined' ? <span className="pill pill-warn shrink-0">declined</span>
+                    : o.status === 'waiting' ? <span className="pill pill-warn shrink-0">waiting for them to accept</span>
                     : <span className="text-[--color-mut] shrink-0">{Math.round(o.progress * 100)}%</span>}
                 </div>
                 {o.status === 'sending' && <ProgressBar value={o.progress} />}
+                {o.status === 'sending' && <Rate size={o.meta.size} progress={o.progress} startedAt={o.startedAt} />}
+                {o.status === 'waiting' && <div className="text-xs text-[--color-mut]">{formatBytes(o.meta.size)} &middot; nothing is sent until they accept</div>}
                 {o.error && <div className="text-xs text-[--color-bad]">{o.error}</div>}
               </div>
             ))}

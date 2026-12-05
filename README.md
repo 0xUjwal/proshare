@@ -92,6 +92,10 @@ npx tsx --test tests/*.test.mts   # unit tests
 ```
 
 
+## Receiver approval and live speed
+
+A file transfer starts with an offer: the receiver sees the file name and size and must press Accept before any data is sent. The sender sees "waiting for them to accept". Decline discards the offer. The accept/decline answer is an authenticated, sequenced control message, and chunks that arrive for an unaccepted file are dropped. While a transfer runs, both sides show progress, speed and time left. Backpressure is handled by the transport (data channel `bufferedAmount`), and every file is SHA-256 checked on arrival.
+
 ## My devices (LocalSend / PairDrop style)
 
 Open `#/devices` on both devices.

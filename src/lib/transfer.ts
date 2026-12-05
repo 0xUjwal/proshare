@@ -70,6 +70,12 @@ export class ContentSender {
     return { data, wire: { id, k: 'c', i } }
   }
 
+  // Receiver's answer to a file offer (accept or decline), sealed as a control
+  // message in this direction's sequence.
+  async sealFileReply(id: string, accept: boolean): Promise<string> {
+    return seal(this.keys.sendKey, { s: ++this.sendSeq, t: 'reply', id, ok: accept })
+  }
+
   async sealText(id: string, text: string, ts: number): Promise<string> {
     this.assertMutual()
     return seal(this.keys.sendKey, { s: ++this.sendSeq, t: 'text', id, text, ts })
@@ -84,9 +90,10 @@ export type ReceiveEvent =
   | { type: 'file'; meta: FileMeta; data: ArrayBuffer }
   | { type: 'text'; id: string; text: string; ts: number }
   | { type: 'confirm' }
+  | { type: 'reply'; id: string; accept: boolean }
   | { type: 'drop' }
 
-interface Reassembling { meta: FileMeta; chunks: (Uint8Array | undefined)[]; got: number; total: number }
+interface Reassembling { meta: FileMeta; chunks: (Uint8Array | undefined)[]; got: number; total: number; accepted: boolean }
 
 export class ContentReceiver {
   private recvSeq = 0
@@ -101,7 +108,13 @@ export class ContentReceiver {
     if (typeof data !== 'string') return [{ type: 'drop' }]
     try {
       const m = (await open(this.keys.recvKey, data)) as Record<string, unknown>
-      if (m.s !== this.recvSeq + 1 || m.t !== 'confirm' || m.v !== this.keys.verifyCode) return [{ type: 'drop' }]
+      if (m.s !== this.recvSeq + 1) return [{ type: 'drop' }]
+      if (m.t === 'reply') {
+        if (!mutual(this.gate) || typeof m.id !== 'string' || typeof m.ok !== 'boolean') return [{ type: 'drop' }]
+        this.recvSeq = m.s as number
+        return [{ type: 'reply', id: m.id, accept: m.ok }]
+      }
+      if (m.t !== 'confirm' || m.v !== this.keys.verifyCode) return [{ type: 'drop' }]
       this.recvSeq = m.s as number
       this.gate.remote = true
       return [{ type: 'confirm' }]
@@ -130,13 +143,14 @@ export class ContentReceiver {
           type: typeof env.type === 'string' ? (env.type as string).slice(0, 120) : 'application/octet-stream',
           sha256: env.sha256,
         }
-        this.incoming.set(meta.id, { meta, chunks: new Array(env.n as number), got: 0, total: env.n as number })
+        this.incoming.set(meta.id, { meta, chunks: new Array(env.n as number), got: 0, total: env.n as number, accepted: false })
         return [{ type: 'start', meta, total: env.n as number }]
       }
       const i = (wm as { i?: number }).i
       if (typeof i !== 'number' || i < 0) return [{ type: 'drop' }]
       const rec = this.incoming.get(wm.id)
-      if (!rec || i >= rec.total) return [{ type: 'drop' }]
+      // Chunks for a file the user has not accepted are dropped unread.
+      if (!rec || !rec.accepted || i >= rec.total) return [{ type: 'drop' }]
       const ad = new TextEncoder().encode(JSON.stringify({ s: this.recvSeq + 1, id: wm.id, i }))
       const chunk = await openRaw(this.keys.recvKey, data, ad)
       this.recvSeq++
@@ -151,6 +165,15 @@ export class ContentReceiver {
     } catch {
       return [{ type: 'drop' }]
     }
+  }
+
+  // The local user's decision on an offered file. Chunks are only taken after accept.
+  decide(id: string, accept: boolean): boolean {
+    const rec = this.incoming.get(id)
+    if (!rec) return false
+    if (accept) rec.accepted = true
+    else this.incoming.delete(id)
+    return true
   }
 
   async acceptText(data: unknown): Promise<ReceiveEvent[]> {

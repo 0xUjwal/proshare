@@ -150,6 +150,7 @@ test('tampered wire metadata (chunk index) is dropped', async () => {
   await confirmBoth(s)
   const m = await s.hs.sealFileMeta(meta(), 2)
   await s.gr.acceptFileMessage(m.data, m.wire)
+  s.gr.decide('f1', true)
   const c0 = await s.hs.sealChunk('f1', 0, new Uint8Array(10).fill(1))
   // replay chunk 0's ciphertext as if it were chunk 1
   const ev = await s.gr.acceptFileMessage(c0.data, { id: 'f1', k: 'c', i: 1 })
@@ -169,6 +170,7 @@ test('reordered chunks (sequence skip) are dropped', async () => {
   await confirmBoth(s)
   const m = await s.hs.sealFileMeta(meta(), 2)
   await s.gr.acceptFileMessage(m.data, m.wire)
+  s.gr.decide('f1', true)
   const c0 = await s.hs.sealChunk('f1', 0, new Uint8Array(10).fill(1))
   const c1 = await s.hs.sealChunk('f1', 1, new Uint8Array(10).fill(2))
   // deliver chunk 1 before chunk 0
@@ -187,6 +189,7 @@ test('full file roundtrip reassembles identical bytes', async () => {
   const sha = await sha256Hex(payload)
   const m = await s.hs.sealFileMeta({ id: 'big', name: 'big.bin', size: payload.length, type: 'application/octet-stream', sha256: sha }, chunkCount(payload.length))
   assert.equal((await s.gr.acceptFileMessage(m.data, m.wire))[0].type, 'start')
+  s.gr.decide('big', true)
   let final
   for (let i = 0; i < chunkCount(payload.length); i++) {
     const c = await s.hs.sealChunk('big', i, payload.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES))
@@ -240,4 +243,42 @@ test('wire cap admits a sealed full chunk', async () => {
   s.hostGate.remote = true
   const c = await s.hs.sealChunk('f', 0, new Uint8Array(CHUNK_BYTES).fill(7))
   assert.ok(c.data.length <= MAX_WIRE_BYTES, `${c.data.length} > ${MAX_WIRE_BYTES}`)
+})
+
+test('receiver approval: chunks sent before accept are dropped, after accept they flow', async () => {
+  const s = await makeSession()
+  await confirmBoth(s)
+  const m = await s.hs.sealFileMeta(meta('f1', 10), 1)
+  const start = await s.gr.acceptFileMessage(m.data, m.wire)
+  assert.equal(start[0].type, 'start')
+  const c = await s.hs.sealChunk('f1', 0, new Uint8Array(10).fill(3))
+  assert.equal((await s.gr.acceptFileMessage(c.data, c.wire))[0].type, 'drop') // not accepted yet
+  // a malicious sender cannot start the stream by itself; only the local decision does
+  assert.equal(s.gr.decide('f1', true), true)
+  const ev = await s.gr.acceptFileMessage(c.data, c.wire) // same sealed chunk, now in sequence and accepted
+  assert.equal(ev.at(-1)!.type, 'file')
+})
+
+test('receiver approval: decline discards the offer and later chunks are dropped', async () => {
+  const s = await makeSession()
+  await confirmBoth(s)
+  const m = await s.hs.sealFileMeta(meta('f1', 10), 1)
+  await s.gr.acceptFileMessage(m.data, m.wire)
+  assert.equal(s.gr.decide('f1', false), true)
+  assert.equal(s.gr.decide('f1', true), false) // offer is gone, cannot be revived
+  const c = await s.hs.sealChunk('f1', 0, new Uint8Array(10))
+  assert.equal((await s.gr.acceptFileMessage(c.data, c.wire))[0].type, 'drop')
+})
+
+test('accept/decline reply travels as an authenticated control message, replays and forgeries dropped', async () => {
+  const s = await makeSession()
+  await confirmBoth(s)
+  const yes = await s.gs.sealFileReply('f1', true) // guest answers
+  assert.deepEqual(await s.hr.acceptControl(yes), [{ type: 'reply', id: 'f1', accept: true }])
+  assert.deepEqual(await s.hr.acceptControl(yes), [{ type: 'drop' }]) // replay
+  const no = await s.gs.sealFileReply('f2', false)
+  assert.deepEqual(await s.hr.acceptControl(no), [{ type: 'reply', id: 'f2', accept: false }])
+  // reply sealed by the wrong direction key is rejected
+  const forged = await s.hs.sealFileReply('f3', true)
+  assert.deepEqual(await s.hr.acceptControl(forged), [{ type: 'drop' }])
 })

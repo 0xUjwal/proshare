@@ -92,7 +92,9 @@ export interface PendingRequest {
 export interface IncomingFile {
   meta: FileMeta
   progress: number // 0..1
-  status: 'receiving' | 'verifying' | 'done' | 'failed'
+  status: 'offered' | 'receiving' | 'verifying' | 'done' | 'failed' | 'declined'
+  peerId?: string
+  startedAt?: number
   data?: ArrayBuffer
   error?: string
 }
@@ -103,7 +105,7 @@ export interface RoomEvents {
   onPending: (req: PendingRequest | null) => void
   onPeers: (peers: PeerInfo[]) => void
   onFileStart: (f: IncomingFile) => void
-  onFileProgress: (id: string, progress: number) => void
+  onFileProgress: (id: string, progress: number, startedAt?: number) => void
   onFileDone: (f: IncomingFile) => void
   onText: (m: ChatMsg) => void
   onError: (msg: string) => void
@@ -112,6 +114,8 @@ export interface RoomEvents {
   // Remote pairing control ("offer:<secret>" or "ok"); only delivered after mutual code confirmation.
   onPair?: (payload: string, peer: PeerInfo) => void
 }
+
+const OFFER_TIMEOUT_MS = 120_000
 
 export class ProShareRoom {
   readonly role: Role
@@ -122,6 +126,8 @@ export class ProShareRoom {
   private rejected = new Set<string>()
   private pendingQueue: PendingRequest[] = []
   private pendingActive: PendingRequest | null = null
+  private fileReplies = new Map<string, (accept: boolean) => void>()
+  private fileStarts = new Map<string, number>()
   private sessions = new Map<string, { sender: ContentSender; receiver: ContentReceiver; gate: ConfirmGate }>()
   private ev: RoomEvents
   private closed = false
@@ -240,6 +246,9 @@ export class ProShareRoom {
         if (ev.type === 'confirm') {
           const peer = this.peers.get(peerId)
           if (peer) { peer.remoteConfirmed = true; this.emitPeers() }
+        } else if (ev.type === 'reply') {
+          const cb = this.fileReplies.get(peerId + ':' + ev.id)
+          if (cb) cb(ev.accept)
         }
       }
     }
@@ -252,8 +261,12 @@ export class ProShareRoom {
       const sess = this.sessions.get(peerId)
       if (!sess) return
       for (const ev of await sess.receiver.acceptFileMessage(data, metadata as Record<string, unknown>)) {
-        if (ev.type === 'start') this.ev.onFileStart({ meta: ev.meta, progress: 0, status: 'receiving' })
-        else if (ev.type === 'progress') this.ev.onFileProgress(ev.id, ev.progress)
+        if (ev.type === 'start') this.ev.onFileStart({ meta: ev.meta, progress: 0, status: 'offered', peerId })
+        else if (ev.type === 'progress') {
+          const key = peerId + ':' + ev.id
+          if (!this.fileStarts.has(key)) this.fileStarts.set(key, Date.now())
+          this.ev.onFileProgress(ev.id, ev.progress, this.fileStarts.get(key))
+        }
         else if (ev.type === 'file') {
           this.ev.onFileDone({ meta: ev.meta, progress: 1, status: 'verifying', data: ev.data })
           try {
@@ -383,18 +396,36 @@ export class ProShareRoom {
     return [...this.peers.values()].filter(p => this.nearby || (this.role === 'host' ? p.role === 'guest' : p.role === 'host')).map(p => p.id)
   }
 
-  async sendFile(peerId: string, file: File, meta: FileMeta, onProgress: (p: number) => void): Promise<void> {
+  // Receiver's answer to an offered file. Nothing is taken until this accepts.
+  async respondFile(peerId: string, id: string, accept: boolean): Promise<void> {
+    const sess = this.sessions.get(peerId)
+    if (!sess) throw new Error('peer is not connected')
+    if (!sess.receiver.decide(id, accept)) throw new Error('offer is no longer open')
+    await this.ctrlAction.send(await sess.sender.sealFileReply(id, accept), { target: peerId })
+  }
+
+  async sendFile(peerId: string, file: File, meta: FileMeta, onProgress: (p: number, startedAt?: number) => void, onAccepted?: () => void): Promise<void> {
     const sess = this.sessions.get(peerId)
     if (!sess) throw new Error('peer is not approved')
     if (!(sess.gate.local && sess.gate.remote)) throw new Error('both sides must confirm the verification code before anything is sent')
     const buf = new Uint8Array(await file.arrayBuffer())
     const n = chunkCount(buf.length)
     const m = await sess.sender.sealFileMeta(meta, n)
+    // The receiver sees name and size first and must accept before any chunk leaves.
+    const key = peerId + ':' + meta.id
+    const reply = new Promise<boolean>((resolve, reject) => {
+      const timer = setTimeout(() => { this.fileReplies.delete(key); reject(new Error('no answer from the receiver (timed out after 2 minutes)')) }, OFFER_TIMEOUT_MS)
+      this.fileReplies.set(key, accept => { clearTimeout(timer); this.fileReplies.delete(key); resolve(accept) })
+    })
+    reply.catch(() => {})
     await this.sendFileAction.send(m.data, { target: peerId, metadata: m.wire })
+    if (!(await reply)) throw new Error('declined by the receiver')
+    onAccepted?.()
+    const startedAt = Date.now()
     for (let i = 0; i < n; i++) {
       const c = await sess.sender.sealChunk(meta.id, i, buf.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES))
       await this.sendFileAction.send(c.data, { target: peerId, metadata: c.wire })
-      onProgress((i + 1) / n)
+      onProgress((i + 1) / n, startedAt)
     }
   }
 

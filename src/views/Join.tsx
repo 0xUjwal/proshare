@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ProShareRoom, peerMutual, type ChatMsg, type IncomingFile, type PeerInfo } from '../lib/room'
 import { MAX_TEXT_CHARS, formatBytes, saveBlob } from '../lib/files'
 import { Card } from '../components/Chrome'
-import { ProgressBar } from '../components/ProgressBar'
+import { ProgressBar, Rate } from '../components/ProgressBar'
 import { deviceName, savePair } from '../lib/pairs'
 
 type Phase = 'name' | 'connecting' | 'waiting' | 'connected' | 'declined' | 'failed'
@@ -28,6 +28,13 @@ export function Join({ roomCode }: { roomCode: string }) {
   const [offer, setOffer] = useState<{ secret: string; name: string; peerId: string } | null>(null)
   const [paired, setPaired] = useState(false)
 
+  const answer = useCallback((f: IncomingFile, accept: boolean) => {
+    setFiles(fs => fs.map(x => x.meta.id === f.meta.id ? { ...x, status: accept ? 'receiving' : 'declined' } : x))
+    roomRef.current?.respondFile(f.peerId ?? '', f.meta.id, accept).catch(e => {
+      setFiles(fs => fs.map(x => x.meta.id === f.meta.id ? { ...x, status: 'failed', error: String(e) } : x))
+    })
+  }, [])
+
   const connect = useCallback(() => {
     const display = name.trim().slice(0, 40) || deviceName()
     setPhase('connecting')
@@ -35,7 +42,7 @@ export function Join({ roomCode }: { roomCode: string }) {
       onPending: () => {},
       onPeers: p => { setPeers(p); if (p.length) setPhase('connected') },
       onFileStart: f => setFiles(fs => [...fs.filter(x => x.meta.id !== f.meta.id), f]),
-      onFileProgress: (id, progress) => setFiles(fs => fs.map(x => x.meta.id === id ? { ...x, progress } : x)),
+      onFileProgress: (id, progress, startedAt) => setFiles(fs => fs.map(x => x.meta.id === id ? { ...x, progress, startedAt } : x)),
       onFileDone: f => {
         setFiles(fs => fs.map(x => x.meta.id === f.meta.id ? f : x))
         // The protocol layer drops all content until both sides confirmed the
@@ -184,10 +191,20 @@ export function Join({ roomCode }: { roomCode: string }) {
                   <span className="truncate">{f.meta.name}</span>
                   {f.status === 'done' ? <span className="flex items-center gap-2 shrink-0"><span className="pill pill-ok">received &middot; verified</span>{f.data && <button type="button" className="icon-btn" aria-label={`Download ${f.meta.name}`} title="Download" onClick={() => saveBlob(f.data!, f.meta.name, f.meta.type)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg></button>}</span>
                     : f.status === 'failed' ? <span className="pill pill-bad shrink-0">failed</span>
+                    : f.status === 'declined' ? <span className="pill pill-warn shrink-0">declined</span>
+                    : f.status === 'offered' ? <span className="pill pill-warn shrink-0">waiting for you</span>
                     : f.status === 'verifying' ? <span className="pill pill-warn shrink-0">verifying</span>
                     : <span className="text-[--color-mut] shrink-0">{Math.round(f.progress * 100)}%</span>}
                 </div>
                 {(f.status === 'receiving' || f.status === 'verifying') && <ProgressBar value={f.progress} />}
+                {f.status === 'receiving' && <Rate size={f.meta.size} progress={f.progress} startedAt={f.startedAt} />}
+                {f.status === 'offered' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-xs text-[--color-mut] flex-1">Wants to send you this file. Nothing is received until you accept.</span>
+                    <button type="button" className="btn btn-ok" onClick={() => answer(f, true)}>Accept</button>
+                    <button type="button" className="btn btn-danger" onClick={() => answer(f, false)}>Decline</button>
+                  </div>
+                )}
                 {f.error && <div className="text-xs text-[--color-bad]">{f.error}</div>}
                 <div className="text-xs text-[--color-mut]">{formatBytes(f.meta.size)}</div>
               </div>
