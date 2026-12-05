@@ -104,3 +104,4 @@ Open `#/devices` on both devices.
 - **Paired:** pair once through the 6-digit Send/Receive flow, then press "Remember this device". Both browsers keep a random 256-bit secret in localStorage. The relay room and a handshake MAC derive from it, so only the two paired browsers connect, with no code compare, on any network.
 - Optional TURN relay for devices on different networks: set `VITE_METERED_APP` and `VITE_METERED_KEY` at build time (Metered credentials endpoint). Without them only STUN is used.
 - Limits: the pair secret sits in localStorage (clearing site data unpairs; XSS would expose it). Discovery uses a public IP lookup (ipify) and public Nostr relays for signalling. Not independently audited.
+
