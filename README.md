@@ -2,8 +2,8 @@
 
 Private, browser-to-browser file and text sharing. The sender opens a room with a
 6-digit or custom code; the receiver enters the code, the sender approves, and files
-travel directly between the two devices over an encrypted WebRTC channel - they are
-never uploaded to, or stored on, any server.
+travel over an encrypted WebRTC channel. Direct connections are preferred; TURN can
+forward encrypted traffic when a network blocks the direct route.
 
 ## How it works
 
@@ -35,8 +35,8 @@ never uploaded to, or stored on, any server.
   and fails the transfer loudly. Standard WebCrypto primitives (ECDH P-256, HKDF-SHA256,
   AES-GCM); the composition is simple but not externally reviewed - treat it as
   unreviewed cryptography. SHA-256 per file remains as the end-to-end integrity check.
-  No TURN relay is used, so file bytes never pass through a third party; the tradeoff
-  is that some restrictive or symmetric-NAT networks cannot connect.
+  A configured TURN relay can forward ciphertext when direct connectivity fails.
+  TURN does not receive the application encryption keys.
 - **Nostr relays for discovery only.** Peers find each other through public
   [Nostr](https://nostr.com) relays using [Trystero](https://github.com/dmotz/trystero)
   (MIT). Connection setup passes these relays in readable form: relays - and anyone
@@ -102,6 +102,16 @@ Open `#/devices` on both devices.
 
 - **Nearby:** devices behind the same router (same public IPv4) find each other with no code. The room name is a hash of that IP. Each pair must still compare a 6-digit code before anything is sent, because other people on the same network (an office, a cafe) land in the same room.
 - **Paired:** pair once through the 6-digit Send/Receive flow, then press "Remember this device". Both browsers keep a random 256-bit secret in localStorage. The relay room and a handshake MAC derive from it, so only the two paired browsers connect, with no code compare, on any network.
-- Optional TURN relay for devices on different networks: set `VITE_METERED_APP` and `VITE_METERED_KEY` at build time (Metered credentials endpoint). Without them only STUN is used.
+- TURN fallback is shared by Send, Receive, and My devices. See configuration below.
 - Limits: the pair secret sits in localStorage (clearing site data unpairs; XSS would expose it). Discovery uses a public IP lookup (ipify) and public Nostr relays for signalling. Not independently audited.
 
+
+## Cross-network relay configuration
+
+STUN discovers an address but cannot relay traffic through restrictive or symmetric NATs. Both browsers need working TURN credentials before the WebRTC room is created. Send, Receive, nearby discovery, and paired rooms all load the same ICE configuration.
+
+Recommended: set `VITE_TURN_CREDENTIALS_URL=/api/turn` to your same-origin credentials service, which should return an `RTCIceServer[]` containing short-lived TURN usernames and credentials. Implement this endpoint on your hosting backend; setting the variable alone does not create it. Keep the provider management key server-side. Include UDP TURN and TCP/TLS TURN on port 443 for networks that block UDP.
+
+The existing Metered setup is also supported: set `VITE_METERED_APP` to your Metered subdomain (a full `https://your-app.metered.live/` URL is accepted), and `VITE_METERED_KEY` to a credential-endpoint key intended for browser use. All `VITE_*` values are publicly embedded in the bundle; never use an unrestricted management key. Redeploy after changing build-time variables. See `.env.example`.
+
+Credential requests time out after eight seconds. Missing configuration, HTTP failures, and invalid responses show a warning and preserve direct connections; they no longer silently claim relay availability. Receiving a valid credential list does not prove the relay is reachable from every network. Validate a transfer with Wi-Fi on one device and mobile data on the other, including sender approval, matching codes, receiver acceptance, and downloading the result.

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 export function Logo({ size = 32 }: { size?: number }) {
-  return <div className="brand"><svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#6d5cff" /><path d="M10 22V10h6a4 4 0 0 1 0 8h-3v4z" fill="white" /></svg><span>ProShare</span></div>
+  return <div className="brand"><svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true"><path d="M2 3h12l6 6v15H2z" fill="#88c5ba" /><path d="M12 9h12l6 6v15H12z" fill="#287f78" /><path d="M17 19h8m-3-3 3 3-3 3" fill="none" stroke="#ededf0" strokeWidth="2" /></svg><span>ProShare</span></div>
 }
 export function Shell({ children }: { children: ReactNode }) {
   const devices = location.hash.startsWith('#/devices') || location.hash.startsWith('#/pair')
@@ -13,9 +13,10 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
       <main id="main-content" tabIndex={-1} className="shell-width app-main">{children}</main>
       <footer className="shell-width app-footer">
-        <p className="footer-heading">Browser to browser. No accounts. No tracking.</p>
-        <p>Files and text move directly between browsers. Nothing you send is stored on a server.</p>
-        <p className="mt-2">Discovery relays can see connection metadata, including IP addresses and timing; their log retention is outside our control. Compare verification codes over a trusted channel before sharing. This experimental implementation has not been independently audited.</p>
+        <p className="footer-heading">Encrypted between your devices</p>
+        <details className="footer-details"><summary>Connection details</summary>
+          <p>TURN may forward encrypted traffic when a direct connection is blocked. Discovery relays see IP addresses and timing; their log retention is outside our control. Compare verification codes over a trusted channel. This experimental implementation has not been independently audited.</p>
+        </details>
       </footer>
     </div>
   )

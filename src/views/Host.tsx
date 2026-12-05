@@ -2,7 +2,7 @@ import { CopyButton } from '../components/CopyButton'
 import { Icon } from '../components/Icon'
 import { Diag } from '../components/Diag'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ProShareRoom, peerMutual, type ChatMsg, type FileMeta, type PeerInfo, type PendingRequest } from '../lib/room'
+import { ProShareRoom, loadIceServers, peerMutual, type ChatMsg, type FileMeta, type PeerInfo, type PendingRequest } from '../lib/room'
 import { randomToken, sha256Hex } from '../lib/crypto'
 import { MAX_FILE_BYTES, MAX_FILES, MAX_TEXT_CHARS, formatBytes } from '../lib/files'
 import { formatCode } from '../lib/codes'
@@ -33,33 +33,40 @@ export function Host({ roomCode }: { roomCode: string }) {
 
 
   useEffect(() => {
-    const room = ProShareRoom.host(roomCode, {
-      onPending: setPending,
-      onPeers: setPeers,
-      onFileStart: () => {}, // hosts send; guests receive
-      onFileProgress: () => {},
-      onFileDone: () => {},
-      onText: m => setChat(c => [...c.slice(-99), m]),
-      onPair: (payload, peer) => {
-        if (payload === 'ok' && pairSecretRef.current) { savePair(peer.name, pairSecretRef.current); pairSecretRef.current = null; setPairState('saved') }
-      },
-      onError: setNotice,
-      onJoinError: msg => {
-        // Another live host claimed the same code - tell the sender to pick another.
-        if (/same-role/i.test(msg)) setNotice('That code is already in use by another open room. Go back and choose a different one.')
-      },
-      onLeft: (_id, role) => {
-        if (role === 'guest') setNotice('A peer left the session.')
-      },
-    }, deviceName())
-    roomRef.current = room
-    // Closing the tab or navigating away ends the room right away (best effort:
-    // browsers may skip this on a crash or lost network, in which case peers
-    // notice when the connection drops).
-    const bye = () => { try { room.leave() } catch { /* already gone */ } }
+    if (ended) return
+    let cancelled = false
+    let room: ProShareRoom | null = null
+    const bye = () => { cancelled = true; room?.leave() }
     window.addEventListener('pagehide', bye)
-    return () => { window.removeEventListener('pagehide', bye); room.leave(); roomRef.current = null }
-  }, [roomCode])
+    void (async () => {
+      const ice = await loadIceServers(message => { if (!cancelled) setNotice(message) })
+      if (cancelled) return
+      room = ProShareRoom.host(roomCode, {
+        onPending: setPending,
+        onPeers: setPeers,
+        onFileStart: () => {}, // hosts send; guests receive
+        onFileProgress: () => {},
+        onFileDone: () => {},
+        onText: m => setChat(c => [...c.slice(-99), m]),
+        onPair: (payload, peer) => {
+          if (payload === 'ok' && pairSecretRef.current) { savePair(peer.name, pairSecretRef.current); pairSecretRef.current = null; setPairState('saved') }
+        },
+        onError: setNotice,
+        onJoinError: msg => {
+          // Another live host claimed the same code - tell the sender to pick another.
+          if (/same-role/i.test(msg)) setNotice('That code is already in use by another open room. Go back and choose a different one.')
+        },
+        onLeft: (_id, role) => {
+          if (role === 'guest') setNotice('A peer left the session.')
+        },
+      }, deviceName(), ice)
+      roomRef.current = room
+      // Closing the tab or navigating away ends the room right away (best effort:
+      // browsers may skip this on a crash or lost network, in which case peers
+      // notice when the connection drops).
+    })().catch(() => { if (!cancelled) setNotice('Could not open this room. Reload the page to try again.') })
+    return () => { window.removeEventListener('pagehide', bye); bye(); roomRef.current = null }
+  }, [roomCode, ended])
 
   const addFiles = useCallback((files: FileList | File[]) => {
     const list = [...files]
@@ -278,7 +285,7 @@ export function Host({ roomCode }: { roomCode: string }) {
         <div className="space-y-2 mb-3 max-h-56 overflow-y-auto">
           {chat.length === 0 && <p className="text-sm text-(--color-mut)">Text you send appears as plain text only - no links auto-open, no formatting, no scripts.</p>}
           {chat.map(m => (
-            <div key={m.id} className={`text-sm rounded-xl px-3 py-2 max-w-[85%] whitespace-pre-wrap break-words ${m.name === 'You' ? 'bg-[rgba(109,92,255,.16)] ml-auto' : 'bg-(--color-panel2)'}`}>
+            <div key={m.id} className={`text-sm rounded-xl px-3 py-2 max-w-[85%] whitespace-pre-wrap break-words ${m.name === 'You' ? 'bg-[rgba(93,166,153,.12)] ml-auto' : 'bg-(--color-panel2)'}`}>
               <div className="flex items-center justify-between gap-2 mb-0.5">
                 <span className="text-xs text-(--color-mut)">{m.name}</span>
                 {m.name !== 'You' && <CopyButton text={m.text} />}

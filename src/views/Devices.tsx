@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ProShareRoom, loadIceServers, peerMutual, turnConfigured, type ChatMsg, type FileMeta, type IncomingFile, type PeerInfo } from '../lib/room'
+import { ProShareRoom, loadIceServers, peerMutual, type ChatMsg, type FileMeta, type IncomingFile, type PeerInfo } from '../lib/room'
 import { deviceName, forgetPair, listPairs, nearbyRoomName, pairRoomName, setDeviceName, type Pair } from '../lib/pairs'
 import { randomToken, sha256Hex } from '../lib/crypto'
 import { MAX_FILE_BYTES, MAX_FILES, MAX_TEXT_CHARS, formatBytes, saveBlob } from '../lib/files'
@@ -36,7 +36,7 @@ export function Devices() {
       mine[key] = { room: make(), via, label }
     }
     ;(async () => {
-      const ice = await loadIceServers()
+      const ice = await loadIceServers(message => { if (!dead) setNotice(message) })
       if (dead) return
       const mkEvents = (key: string) => ({
         onPending: () => {},
@@ -112,7 +112,7 @@ export function Devices() {
         <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">My devices</h1>
         <p className="text-sm text-(--color-mut)">
           Open ProShare on both devices. Devices on the same Wi-Fi appear here by themselves; paired devices appear on any network.
-          Everything goes straight between your devices, encrypted. Nothing is stored on a server.
+          Files stay encrypted between your devices, including when a relay is needed.
         </p>
       </div>
 
@@ -132,7 +132,6 @@ export function Devices() {
           {nearbyState === 'looking' && 'Looking for devices on your Wi-Fi\u2026'}
           {nearbyState === 'on' && 'Visible to devices on the same Wi-Fi (same router / public IP). Nobody gets anything until both sides confirm a code.'}
           {nearbyState === 'unavailable' && 'Could not work out your network, so nearby discovery is off. Paired devices still work.'}
-          {!turnConfigured() && ' Cross-network relay is not configured yet, so paired devices connect directly (fine on one Wi-Fi, may fail across networks).'}
         </p>
       </Card>
 
@@ -236,7 +235,7 @@ export function Devices() {
             </div>
           ))}
           {sent.map(m => (
-            <div key={m.id} className="text-sm rounded-xl px-3 py-2 bg-[rgba(109,92,255,.16)] ml-auto max-w-[85%] whitespace-pre-wrap break-words">
+            <div key={m.id} className="text-sm rounded-xl px-3 py-2 bg-[rgba(93,166,153,.12)] ml-auto max-w-[85%] whitespace-pre-wrap break-words">
               <div className="text-xs text-(--color-mut) mb-0.5">You &rarr; {m.from}</div>{m.text}
             </div>
           ))}

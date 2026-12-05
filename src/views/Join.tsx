@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon'
 import { formatCode } from '../lib/codes'
 import { Diag } from '../components/Diag'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ProShareRoom, peerMutual, type ChatMsg, type IncomingFile, type PeerInfo } from '../lib/room'
+import { ProShareRoom, loadIceServers, peerMutual, type ChatMsg, type IncomingFile, type PeerInfo } from '../lib/room'
 import { MAX_TEXT_CHARS, formatBytes, saveBlob } from '../lib/files'
 import { Card } from '../components/Chrome'
 import { ProgressBar, Rate } from '../components/ProgressBar'
@@ -27,6 +27,8 @@ export function Join({ roomCode }: { roomCode: string }) {
     return () => clearInterval(t)
   }, [])
   const roomRef = useRef<ProShareRoom | null>(null)
+  const attempt = useRef(0)
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
   const [offer, setOffer] = useState<{ secret: string; name: string; peerId: string } | null>(null)
   const [paired, setPaired] = useState(false)
 
@@ -37,47 +39,66 @@ export function Join({ roomCode }: { roomCode: string }) {
     })
   }, [])
 
-  const connect = useCallback(() => {
+  const connect = useCallback(async () => {
+    const currentAttempt = ++attempt.current
+    roomRef.current?.leave()
+    roomRef.current = null
+    timers.current.forEach(clearTimeout)
+    timers.current = []
+    setNotice(null)
+    setJoinErr(null)
+    setNoHostHint(false)
+    setDelivered(false)
     const display = name.trim().slice(0, 40) || deviceName()
     setPhase('connecting')
-    const room = ProShareRoom.guest(roomCode, {
-      onPending: () => {},
-      onPeers: p => { setPeers(p); if (p.length) setPhase('connected') },
-      onFileStart: f => setFiles(fs => [...fs.filter(x => x.meta.id !== f.meta.id), f]),
-      onFileProgress: (id, progress, startedAt) => setFiles(fs => fs.map(x => x.meta.id === id ? { ...x, progress, startedAt } : x)),
-      onFileDone: f => {
-        setFiles(fs => fs.map(x => x.meta.id === f.meta.id ? f : x))
-        // The protocol layer drops all content until both sides confirmed the
-        // verification code. Nothing is saved automatically: the file stays in
-        // memory until the user presses its download icon.
-      },
-      onText: m => setChat(c => [...c.slice(-99), m]),
-      onPair: (payload, peer) => { if (payload.startsWith('offer:')) setOffer({ secret: payload.slice(6), name: peer.name, peerId: peer.id }) },
-      onError: setNotice,
-      onJoinError: msg => {
-        // Same-role rejections are other guests bumping into us, not a host
-        // problem. While connected, relay-level join errors are noise - the
-        // host leaving is reported via onLeft instead.
-        if (/same-role/i.test(msg)) return
-        setJoinErr(String(msg).slice(0, 200))
-        setPhase(prev => {
-          if (prev === 'connected') return prev
-          return /declined|deny|denied|reject/i.test(msg) ? 'declined' : 'failed'
-        })
-      },
-      onLeft: (_id, role) => {
-        if (role === 'host') setNotice('The sender closed the room. This session is over and the code no longer works.')
-      },
-    }, display)
-    roomRef.current = room
-    // Host approval can take a moment; show a friendly waiting state, and
-    // if nobody is hosting the code at all, say so instead of hanging quietly.
-    const t = setTimeout(() => setPhase(p => (p === 'connecting' ? 'waiting' : p)), 4000)
-    const t2 = setTimeout(() => { if (!/delivered/.test(room.diagnostics().stage)) setNoHostHint(true) }, 12000)
-    return () => { clearTimeout(t); clearTimeout(t2) }
+    try {
+      const ice = await loadIceServers(message => { if (attempt.current === currentAttempt) setNotice(message) })
+      if (attempt.current !== currentAttempt) return
+      const room = ProShareRoom.guest(roomCode, {
+        onPending: () => {},
+        onPeers: p => { setPeers(p); if (p.length) setPhase('connected') },
+        onFileStart: f => setFiles(fs => [...fs.filter(x => x.meta.id !== f.meta.id), f]),
+        onFileProgress: (id, progress, startedAt) => setFiles(fs => fs.map(x => x.meta.id === id ? { ...x, progress, startedAt } : x)),
+        onFileDone: f => {
+          setFiles(fs => fs.map(x => x.meta.id === f.meta.id ? f : x))
+          // The protocol layer drops all content until both sides confirmed the
+          // verification code. Nothing is saved automatically: the file stays in
+          // memory until the user presses its download icon.
+        },
+        onText: m => setChat(c => [...c.slice(-99), m]),
+        onPair: (payload, peer) => { if (payload.startsWith('offer:')) setOffer({ secret: payload.slice(6), name: peer.name, peerId: peer.id }) },
+        onError: setNotice,
+        onJoinError: msg => {
+          // Same-role rejections are other guests bumping into us, not a host
+          // problem. While connected, relay-level join errors are noise - the
+          // host leaving is reported via onLeft instead.
+          if (/same-role/i.test(msg)) return
+          setJoinErr(String(msg).slice(0, 200))
+          setPhase(prev => {
+            if (prev === 'connected') return prev
+            return /declined|deny|denied|reject/i.test(msg) ? 'declined' : 'failed'
+          })
+        },
+        onLeft: (_id, role) => {
+          if (role === 'host') setNotice('The sender closed the room. This session is over and the code no longer works.')
+        },
+      }, display, ice)
+      roomRef.current = room
+      // Host approval can take a moment; show a friendly waiting state, and
+      // if nobody is hosting the code at all, say so instead of hanging quietly.
+      const t = setTimeout(() => setPhase(p => (p === 'connecting' ? 'waiting' : p)), 4000)
+      const t2 = setTimeout(() => { if (!/delivered/.test(room.diagnostics().stage)) setNoHostHint(true) }, 12000)
+      timers.current = [t, t2]
+    } catch {
+      if (attempt.current === currentAttempt) { setJoinErr('Could not start the connection. Try again.'); setPhase('failed') }
+    }
   }, [name, roomCode])
 
-  useEffect(() => () => { roomRef.current?.leave(); roomRef.current = null }, [])
+  useEffect(() => {
+    const cleanup = () => { attempt.current++; timers.current.forEach(clearTimeout); roomRef.current?.leave(); roomRef.current = null }
+    window.addEventListener('pagehide', cleanup)
+    return () => { window.removeEventListener('pagehide', cleanup); cleanup() }
+  }, [])
 
   const sendText = useCallback(async () => {
     const t = text.trim()
@@ -103,7 +124,7 @@ export function Join({ roomCode }: { roomCode: string }) {
             onChange={e => setName(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') connect() }} />
           <button className="btn btn-primary w-full" onClick={connect}>Request to join</button>
-          <p className="text-xs text-(--color-mut)">This opens a direct encrypted connection - no account, nothing uploaded. Peer discovery passes public relays (they can see timing and IPs). Contents are protected once you confirm the verification code.</p>
+          <p className="text-xs text-(--color-mut)">Compare verification codes before sharing. Discovery services see connection metadata; a TURN relay may forward encrypted traffic if a direct connection is blocked.</p>
         </Card>
       </div>
     )
@@ -120,6 +141,7 @@ export function Join({ roomCode }: { roomCode: string }) {
             : 'The connection could not be established. The cause is not known from this screen; the technical message below is what the browser library reported. You can try again, try a different network, or ask the sender to start a new room.'}
         </p>
         {phase === 'failed' && joinErr && <p className="text-xs text-(--color-mut) mono max-w-sm break-words">Reported: {joinErr}</p>}
+        {notice && <p role="status" className="text-sm text-(--color-warn) max-w-md">{notice}</p>}
         {(phase === 'declined' || phase === 'failed') && <button className="btn btn-ghost" onClick={() => setPhase('name')}>Try again</button>}
       </div>
     )
@@ -136,6 +158,7 @@ export function Join({ roomCode }: { roomCode: string }) {
             : 'Keep this tab open. If the sender doesn\'t see your request, double-check the code with them.'}
         </p>
         <Diag get={() => roomRef.current?.diagnostics() ?? null} />
+        {notice && <p role="status" className="text-sm text-(--color-warn) max-w-md">{notice}</p>}
       </div>
     )
   }
@@ -192,7 +215,7 @@ export function Join({ roomCode }: { roomCode: string }) {
               <div key={f.meta.id} className="text-sm space-y-1">
                 <div className="flex justify-between gap-3">
                   <span className="truncate">{f.meta.name}</span>
-                  {f.status === 'done' ? <span className="flex items-center gap-2 shrink-0"><span className="pill pill-ok">received &middot; verified</span>{f.data && <button type="button" className="icon-btn" aria-label={`Download ${f.meta.name}`} title="Download" onClick={() => saveBlob(f.data!, f.meta.name, f.meta.type)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg></button>}</span>
+                  {f.status === 'done' ? <span className="flex items-center gap-2 shrink-0"><span className="pill pill-ok">received &middot; verified</span>{f.data && <button type="button" className="icon-btn" aria-label={`Download ${f.meta.name}`} title="Download" onClick={() => saveBlob(f.data!, f.meta.name, f.meta.type)}><Icon name="receive" /></button>}</span>
                     : f.status === 'failed' ? <span className="pill pill-bad shrink-0">failed</span>
                     : f.status === 'declined' ? <span className="pill pill-warn shrink-0">declined</span>
                     : f.status === 'offered' ? <span className="pill pill-warn shrink-0">waiting for you</span>
@@ -221,7 +244,7 @@ export function Join({ roomCode }: { roomCode: string }) {
         <div className="space-y-2 mb-3 max-h-56 overflow-y-auto">
           {chat.length === 0 && <p className="text-sm text-(--color-mut)">Messages appear as plain text only - nothing clickable or executable.</p>}
           {chat.map(m => (
-            <div key={m.id} className={`text-sm rounded-xl px-3 py-2 max-w-[85%] whitespace-pre-wrap break-words ${m.name === 'You' ? 'bg-[rgba(109,92,255,.16)] ml-auto' : 'bg-(--color-panel2)'}`}>
+            <div key={m.id} className={`text-sm rounded-xl px-3 py-2 max-w-[85%] whitespace-pre-wrap break-words ${m.name === 'You' ? 'bg-[rgba(93,166,153,.12)] ml-auto' : 'bg-(--color-panel2)'}`}>
               <div className="flex items-center justify-between gap-2 mb-0.5">
                 <span className="text-xs text-(--color-mut)">{m.name}</span>
                 {m.name !== 'You' && <CopyButton text={m.text} />}

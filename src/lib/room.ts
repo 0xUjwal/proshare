@@ -11,8 +11,8 @@
 //  - Every reconnection is a new handshake -> approval is never carried over.
 //  - Receiver-side onReceive gates every payload (peer must be approved,
 //    size must be within limits) as defense in depth.
-//  - No TURN servers: file bytes travel direct P2P (DTLS encrypted) and are
-//    never relayed. Downside: restrictive/symmetric NATs can block a pair.
+//  - TURN can forward encrypted traffic when direct ICE connectivity fails.
+//    Content remains protected by both DTLS and the application AEAD layer.
 //  - Signaling itself (SDP offers/answers) passes public Nostr relays in
 //    readable form: relays and anyone who guesses a live code can see
 //    connection metadata (IPs, timing). Never file contents.
@@ -20,6 +20,7 @@ import { joinRoom, selfId, getRelaySockets, type MessageAction, type Room } from
 import { deriveSessionKeys, exportPub, generateKxPair, open, seal, sha256Hex, type SessionKeys } from './crypto'
 import { ContentReceiver, ContentSender, CHUNK_BYTES, chunkCount, MAX_WIRE_BYTES, newGate, type ConfirmGate, type FileMeta } from './transfer'
 import { MAX_TEXT_CHARS } from './files'
+import { fetchIceServers, STUN_URLS } from './ice'
 
 export type { FileMeta } from './transfer'
 
@@ -27,22 +28,18 @@ export const APP_ID = 'proshare-p2p-v1'
 
 // ICE servers. STUN is always on. TURN (relay fallback for devices on different
 // networks, e.g. laptop on Wi-Fi + phone on mobile data) is added only when
-// VITE_METERED_APP and VITE_METERED_KEY are set at build time. Relayed bytes
+// a credentials endpoint or Metered browser credentials are configured. Relayed bytes
 // are still end-to-end encrypted (DTLS + our AEAD layer): the relay sees ciphertext.
-export const STUN_URLS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']
-export async function loadIceServers(): Promise<RTCIceServer[]> {
-  const base: RTCIceServer[] = [{ urls: STUN_URLS }]
-  const app = (import.meta.env.VITE_METERED_APP as string | undefined)?.trim()
-  const key = (import.meta.env.VITE_METERED_KEY as string | undefined)?.trim()
-  if (!app || !key) return base
-  try {
-    const r = await fetch(`https://${encodeURIComponent(app)}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(key)}`)
-    if (!r.ok) return base
-    const list = (await r.json()) as RTCIceServer[]
-    return Array.isArray(list) ? [...base, ...list] : base
-  } catch { return base }
+export { STUN_URLS } from './ice'
+export async function loadIceServers(onWarning?: (message: string) => void): Promise<RTCIceServer[]> {
+  const result = await fetchIceServers({
+    app: import.meta.env.VITE_METERED_APP,
+    key: import.meta.env.VITE_METERED_KEY,
+    endpoint: import.meta.env.VITE_TURN_CREDENTIALS_URL,
+  })
+  if (result.warning) onWarning?.(result.warning)
+  return result.servers
 }
-export const turnConfigured = (): boolean => !!((import.meta.env.VITE_METERED_APP as string | undefined)?.trim() && (import.meta.env.VITE_METERED_KEY as string | undefined)?.trim())
 
 // Rendezvous relays. Trystero's default is a fixed shuffle of 5 public relays
 // for every app id; on 2 Nov 2026 several of those (stakey rate-limited,
@@ -222,7 +219,8 @@ export class ProShareRoom {
           }
         },
         onJoinError: ({ error }) => {
-          if (!this.closed) this.ev.onJoinError(String(error ?? 'connection failed'))
+          this.hsError = String(error ?? 'connection failed')
+          if (!this.closed) this.ev.onJoinError(this.hsError)
         },
       },
     )
