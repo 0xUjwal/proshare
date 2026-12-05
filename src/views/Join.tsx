@@ -1,4 +1,6 @@
 import { CopyButton } from '../components/CopyButton'
+import { Icon } from '../components/Icon'
+import { formatCode } from '../lib/codes'
 import { Diag } from '../components/Diag'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ProShareRoom, peerMutual, type ChatMsg, type IncomingFile, type PeerInfo } from '../lib/room'
@@ -91,16 +93,17 @@ export function Join({ roomCode }: { roomCode: string }) {
     return (
       <div className="fade-up flex flex-col gap-5 max-w-md mx-auto w-full mt-6">
         <div className="text-center">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">You've been invited</h1>
-          <p className="text-[--color-mut] text-sm mt-2">Someone wants to share with you directly, browser to browser, in room <span className="mono text-[--color-brand2]">{roomCode}</span>. They will see a request and must approve you.</p>
+          <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">Join a room</h1>
+          <p className="mono text-3xl text-(--color-brand2) tracking-widest my-6">{formatCode(roomCode)}</p>
+          <p className="text-(--color-mut) text-sm mt-2">Let the sender know who you are. They will approve your request before you can share.</p>
         </div>
         <Card className="flex flex-col gap-3">
-          <label className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider">Your name (shown to the host)</label>
-          <input className="field" placeholder="e.g. Ujwal" value={name} maxLength={40} autoFocus
+          <label htmlFor="guest-name" className="text-sm font-medium">Your name (shown to the sender)</label>
+          <input id="guest-name" className="field" placeholder="e.g. Ujwal" value={name} maxLength={40} autoFocus
             onChange={e => setName(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') connect() }} />
           <button className="btn btn-primary w-full" onClick={connect}>Request to join</button>
-          <p className="text-xs text-[--color-mut]">This opens a direct encrypted connection - no account, nothing uploaded. Peer discovery passes public relays (they can see timing and IPs). Contents are protected once you confirm the verification code.</p>
+          <p className="text-xs text-(--color-mut)">This opens a direct encrypted connection - no account, nothing uploaded. Peer discovery passes public relays (they can see timing and IPs). Contents are protected once you confirm the verification code.</p>
         </Card>
       </div>
     )
@@ -109,14 +112,14 @@ export function Join({ roomCode }: { roomCode: string }) {
   if (phase === 'declined' || phase === 'failed') {
     return (
       <div className="fade-up flex flex-col items-center justify-center flex-1 text-center gap-4">
-        <div className="text-5xl">{phase === 'declined' ? '\u{1F6AB}' : '\u{1F50C}'}</div>
-        <h2 className="text-2xl font-bold">{phase === 'declined' ? 'Request declined' : 'Could not connect'}</h2>
-        <p className="text-[--color-mut] max-w-sm">
+        <div className="empty-icon"><Icon name="disconnected" /></div>
+        <h2 className="text-2xl font-medium">{phase === 'declined' ? 'Request declined' : 'Could not connect'}</h2>
+        <p className="text-(--color-mut) max-w-sm">
           {phase === 'declined'
             ? 'The host did not approve this request. Check you used the exact link they sent, and ask them to approve you.'
             : 'The connection could not be established. The cause is not known from this screen; the technical message below is what the browser library reported. You can try again, try a different network, or ask the sender to start a new room.'}
         </p>
-        {phase === 'failed' && joinErr && <p className="text-xs text-[--color-mut] mono max-w-sm break-words">Reported: {joinErr}</p>}
+        {phase === 'failed' && joinErr && <p className="text-xs text-(--color-mut) mono max-w-sm break-words">Reported: {joinErr}</p>}
         {(phase === 'declined' || phase === 'failed') && <button className="btn btn-ghost" onClick={() => setPhase('name')}>Try again</button>}
       </div>
     )
@@ -125,9 +128,9 @@ export function Join({ roomCode }: { roomCode: string }) {
   if (phase === 'connecting' || phase === 'waiting') {
     return (
       <div className="fade-up flex flex-col items-center justify-center flex-1 text-center gap-4">
-        <div className="w-12 h-12 rounded-full border-4 border-[--color-line] border-t-[--color-brand] animate-spin" />
-        <h2 className="text-xl font-bold">{delivered ? 'Waiting for the sender to approve you\u2026' : phase === 'connecting' ? 'Opening a secure channel\u2026' : 'Looking for the sender\u2026'}</h2>
-        <p className="text-[--color-mut] max-w-sm text-sm">
+        <div className="w-12 h-12 rounded-full border-4 border-(--color-line) border-t-(--color-brand) animate-spin" />
+        <h2 className="text-xl font-medium">{delivered ? 'Waiting for the sender to approve you\u2026' : phase === 'connecting' ? 'Opening a secure channel\u2026' : 'Looking for the sender\u2026'}</h2>
+        <p className="text-(--color-mut) max-w-sm text-sm">
           {noHostHint && !delivered
             ? 'No open room found for this code yet. It may have been closed, not started, or the code may be mistyped. Still checking - if the sender opens the room, you will connect automatically.'
             : 'Keep this tab open. If the sender doesn\'t see your request, double-check the code with them.'}
@@ -140,19 +143,19 @@ export function Join({ roomCode }: { roomCode: string }) {
   return (
     <div className="fade-up flex flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Connected to {host ? host.name : 'host'}</h1>
+        <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">Connected to {host ? host.name : 'host'}</h1>
         {host && peerMutual(host) && (
-        <p className="text-sm text-[--color-mut]">Verification code <span className="mono text-[--color-brand2]">{host.code}</span> confirmed on both sides. You can receive files and reply below.</p>
+        <p className="text-sm text-(--color-mut)">Verification code <span className="mono text-(--color-brand2)">{host.code}</span> confirmed on both sides. You can receive files and reply below.</p>
       )}
         {host && host.localConfirmed && !host.remoteConfirmed && (
-        <p className="text-sm text-[--color-warn]">You confirmed the code. Nothing can be shared until the sender confirms it on their side too.</p>
+        <p className="text-sm text-(--color-warn)">You confirmed the code. Nothing can be shared until the sender confirms it on their side too.</p>
       )}
 
       {host && !host.localConfirmed && (
-        <Card className="pulse-ring border-[--color-brand]">
+        <Card className="attention-panel border-(--color-brand)">
           <div className="font-semibold text-lg mb-1">Before anything is shared</div>
-          <p className="text-sm text-[--color-mut] mb-2">Compare this code with the sender's screen over a call or another chat. It is fresh for this connection, and the comparison protects against interception - if the codes differ, do not continue.</p>
-          <div className="mono text-3xl font-bold tracking-[0.2em] text-[--color-brand2] mb-3">{host.code}</div>
+          <p className="text-sm text-(--color-mut) mb-2">Compare this code with the sender's screen over a call or another chat. It is fresh for this connection, and the comparison protects against interception - if the codes differ, do not continue.</p>
+          <div className="mono text-3xl font-medium tracking-[0.2em] text-(--color-brand2) mb-3">{host.code}</div>
           <button className="btn btn-ok w-full" onClick={() => {
             roomRef.current?.confirmPeer(host.id).catch(() => setNotice('Could not send confirmation - the connection may have dropped.'))
           }}>The codes match</button>
@@ -161,52 +164,52 @@ export function Join({ roomCode }: { roomCode: string }) {
       </div>
 
       {notice && (
-        <div className="card p-3 text-sm text-[--color-warn] flex justify-between items-center gap-3">
+        <div className="card p-3 text-sm text-(--color-warn) flex justify-between items-center gap-3">
           <span>{notice}</span>
-          <button className="text-[--color-mut] hover:text-white" onClick={() => setNotice(null)} aria-label="dismiss">&#10005;</button>
+          <button className="text-(--color-mut) hover:text-white" onClick={() => setNotice(null)} aria-label="dismiss">&#10005;</button>
         </div>
       )}
 
       {offer && !paired && (
-        <Card className="pulse-ring border-[--color-brand] flex flex-col gap-2">
+        <Card className="attention-panel border-(--color-brand) flex flex-col gap-2">
           <div className="font-semibold">{offer.name} wants to pair with this device</div>
-          <p className="text-sm text-[--color-mut]">Pairing lets you two find each other automatically on any network. Only accept if this is your own device.</p>
+          <p className="text-sm text-(--color-mut)">Pairing lets you two find each other automatically on any network. Only accept if this is your own device.</p>
           <div className="flex gap-2">
             <button className="btn btn-ok" onClick={() => { savePair(offer.name, offer.secret); roomRef.current?.sendPair(offer.peerId, 'ok').catch(() => {}); setPaired(true) }}>Pair</button>
             <button className="btn btn-ghost" onClick={() => setOffer(null)}>Not now</button>
           </div>
         </Card>
       )}
-      {paired && <Card><p className="text-sm text-[--color-ok]">Paired. Open <a className="underline" href="#/devices">My devices</a> any time.</p></Card>}
+      {paired && <Card><p className="text-sm text-(--color-ok)">Paired. Open <a className="underline" href="#/devices">My devices</a> any time.</p></Card>}
 
       <Card>
-        <div className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider mb-3">Incoming files</div>
+        <div className="text-xs font-semibold text-(--color-mut)  mb-3">Incoming files</div>
         {files.length === 0 ? (
-          <p className="text-sm text-[--color-mut]">Files the host sends appear here. Each one is integrity-checked (SHA-256). Nothing downloads until you press the download icon.</p>
+          <p className="text-sm text-(--color-mut)">Files the host sends appear here. Each one is integrity-checked (SHA-256). Nothing downloads until you press the download icon.</p>
         ) : (
           <div className="space-y-3">
             {files.map(f => (
               <div key={f.meta.id} className="text-sm space-y-1">
                 <div className="flex justify-between gap-3">
                   <span className="truncate">{f.meta.name}</span>
-                  {f.status === 'done' ? <span className="flex items-center gap-2 shrink-0"><span className="pill pill-ok">received &middot; verified</span>{f.data && <button type="button" className="icon-btn" aria-label={`Download ${f.meta.name}`} title="Download" onClick={() => saveBlob(f.data!, f.meta.name, f.meta.type)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg></button>}</span>
+                  {f.status === 'done' ? <span className="flex items-center gap-2 shrink-0"><span className="pill pill-ok">received &middot; verified</span>{f.data && <button type="button" className="icon-btn" aria-label={`Download ${f.meta.name}`} title="Download" onClick={() => saveBlob(f.data!, f.meta.name, f.meta.type)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg></button>}</span>
                     : f.status === 'failed' ? <span className="pill pill-bad shrink-0">failed</span>
                     : f.status === 'declined' ? <span className="pill pill-warn shrink-0">declined</span>
                     : f.status === 'offered' ? <span className="pill pill-warn shrink-0">waiting for you</span>
                     : f.status === 'verifying' ? <span className="pill pill-warn shrink-0">verifying</span>
-                    : <span className="text-[--color-mut] shrink-0">{Math.round(f.progress * 100)}%</span>}
+                    : <span className="text-(--color-mut) shrink-0">{Math.round(f.progress * 100)}%</span>}
                 </div>
                 {(f.status === 'receiving' || f.status === 'verifying') && <ProgressBar value={f.progress} />}
                 {f.status === 'receiving' && <Rate size={f.meta.size} progress={f.progress} startedAt={f.startedAt} />}
                 {f.status === 'offered' && (
                   <div className="flex items-center gap-2 pt-1">
-                    <span className="text-xs text-[--color-mut] flex-1">Wants to send you this file. Nothing is received until you accept.</span>
+                    <span className="text-xs text-(--color-mut) flex-1">Wants to send you this file. Nothing is received until you accept.</span>
                     <button type="button" className="btn btn-ok" onClick={() => answer(f, true)}>Accept</button>
                     <button type="button" className="btn btn-danger" onClick={() => answer(f, false)}>Decline</button>
                   </div>
                 )}
-                {f.error && <div className="text-xs text-[--color-bad]">{f.error}</div>}
-                <div className="text-xs text-[--color-mut]">{formatBytes(f.meta.size)}</div>
+                {f.error && <div className="text-xs text-(--color-bad)">{f.error}</div>}
+                <div className="text-xs text-(--color-mut)">{formatBytes(f.meta.size)}</div>
               </div>
             ))}
           </div>
@@ -214,13 +217,13 @@ export function Join({ roomCode }: { roomCode: string }) {
       </Card>
 
       <Card>
-        <div className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider mb-3">Text</div>
+        <div className="text-xs font-semibold text-(--color-mut)  mb-3">Text</div>
         <div className="space-y-2 mb-3 max-h-56 overflow-y-auto">
-          {chat.length === 0 && <p className="text-sm text-[--color-mut]">Messages appear as plain text only - nothing clickable or executable.</p>}
+          {chat.length === 0 && <p className="text-sm text-(--color-mut)">Messages appear as plain text only - nothing clickable or executable.</p>}
           {chat.map(m => (
-            <div key={m.id} className={`text-sm rounded-xl px-3 py-2 max-w-[85%] whitespace-pre-wrap break-words ${m.name === 'You' ? 'bg-[rgba(109,92,255,.16)] ml-auto' : 'bg-[--color-panel2]'}`}>
+            <div key={m.id} className={`text-sm rounded-xl px-3 py-2 max-w-[85%] whitespace-pre-wrap break-words ${m.name === 'You' ? 'bg-[rgba(109,92,255,.16)] ml-auto' : 'bg-(--color-panel2)'}`}>
               <div className="flex items-center justify-between gap-2 mb-0.5">
-                <span className="text-xs text-[--color-mut]">{m.name}</span>
+                <span className="text-xs text-(--color-mut)">{m.name}</span>
                 {m.name !== 'You' && <CopyButton text={m.text} />}
               </div>
               {m.text}
@@ -228,7 +231,7 @@ export function Join({ roomCode }: { roomCode: string }) {
           ))}
         </div>
         <div className="flex gap-2">
-          <input className="field" placeholder="Type a message&hellip;" value={text} maxLength={MAX_TEXT_CHARS}
+          <input className="field" aria-label="Message" placeholder="Type a message" value={text} maxLength={MAX_TEXT_CHARS}
             onChange={e => setText(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') sendText() }} />
           <button className="btn btn-primary" onClick={sendText} disabled={!text.trim() || !host || !peerMutual(host)}>Send</button>

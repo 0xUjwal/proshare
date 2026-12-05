@@ -8,5 +8,5 @@ export function Qr({ value }: { value: string }) {
       QRCode.toCanvas(ref.current, value, { width: 168, margin: 1, color: { dark: '#0b0b12', light: '#ffffff' } })
     }
   }, [value])
-  return <canvas ref={ref} className="rounded-xl bg-white p-1" width={168} height={168} />
+  return <canvas ref={ref} role="img" aria-label="Scan this QR code to join the room" className="rounded-xl bg-white p-2" width={168} height={168} />
 }

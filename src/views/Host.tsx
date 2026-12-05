@@ -1,4 +1,5 @@
 import { CopyButton } from '../components/CopyButton'
+import { Icon } from '../components/Icon'
 import { Diag } from '../components/Diag'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ProShareRoom, peerMutual, type ChatMsg, type FileMeta, type PeerInfo, type PendingRequest } from '../lib/room'
@@ -128,9 +129,9 @@ export function Host({ roomCode }: { roomCode: string }) {
   if (ended) {
     return (
       <div className="fade-up flex flex-col items-center justify-center flex-1 text-center gap-4">
-        <div className="text-5xl">&#128274;</div>
-        <h2 className="text-2xl font-bold">Session ended</h2>
-        <p className="text-[--color-mut] max-w-sm">The room is closed and its code no longer connects to you. Start a new session to share again.</p>
+        <div className="empty-icon"><Icon name="lock" /></div>
+        <h2 className="text-2xl font-medium">Session ended</h2>
+        <p className="text-(--color-mut) max-w-sm">The room is closed and its code no longer connects to you. Start a new session to share again.</p>
         <a className="btn btn-primary" href="#/">New session</a>
       </div>
     )
@@ -139,50 +140,50 @@ export function Host({ roomCode }: { roomCode: string }) {
   return (
     <div className="fade-up flex flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Your room is open</h1>
-        <p className="text-[--color-mut] text-sm">Share the code or link. They ask to join, you approve, then send. Keep this tab open - closing it ends the room.</p>
+        <h1 className="text-2xl sm:text-3xl font-medium tracking-tight">Your room is open</h1>
+        <p className="text-(--color-mut) text-sm">Share the code or link. They ask to join, you approve, then send. Keep this tab open - closing it ends the room.</p>
       </div>
 
       {notice && (
-        <div className="card p-3 text-sm text-[--color-warn] flex justify-between items-center gap-3">
+        <div className="card p-3 text-sm text-(--color-warn) flex justify-between items-center gap-3">
           <span>{notice}</span>
-          <button className="text-[--color-mut] hover:text-white" onClick={() => setNotice(null)} aria-label="dismiss">&#10005;</button>
+          <button className="text-(--color-mut) hover:text-white" onClick={() => setNotice(null)} aria-label="dismiss">&#10005;</button>
         </div>
       )}
 
       {guests.filter(peerMutual).length === 1 && (
         <Card className="flex flex-col gap-2">
           <div className="font-semibold">Remember {guests.filter(peerMutual)[0].name}?</div>
-          <p className="text-sm text-[--color-mut]">Pair these two devices so they find each other automatically next time, on any network, with no code.</p>
+          <p className="text-sm text-(--color-mut)">Pair these two devices so they find each other automatically next time, on any network, with no code.</p>
           {pairState === 'idle' && <button className="btn btn-primary" onClick={() => offerPair(guests.filter(peerMutual)[0].id)}>Remember this device</button>}
-          {pairState === 'asked' && <p className="text-sm text-[--color-warn]">Waiting for them to accept on their device&hellip;</p>}
-          {pairState === 'saved' && <p className="text-sm text-[--color-ok]">Paired. Open <a className="underline" href="#/devices">My devices</a> any time.</p>}
+          {pairState === 'asked' && <p className="text-sm text-(--color-warn)">Waiting for them to accept on their device&hellip;</p>}
+          {pairState === 'saved' && <p className="text-sm text-(--color-ok)">Paired. Open <a className="underline" href="#/devices">My devices</a> any time.</p>}
         </Card>
       )}
 
       <Card>
         <div className="flex flex-col sm:flex-row gap-5 sm:items-center">
           <div className="flex-1 min-w-0">
-            <div className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider mb-2">Room code</div>
-            <div className="mono text-3xl sm:text-4xl font-bold tracking-[0.2em] text-[--color-brand2] select-all">{formatCode(roomCode)}</div>
-            <div className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider mt-4 mb-2">Or share the link</div>
-            <div className="mono text-xs sm:text-sm break-all bg-[--color-panel2] border border-[--color-line] rounded-xl p-3 select-all">{joinLink}</div>
+            <div className="text-xs font-semibold text-(--color-mut)  mb-2">Room code</div>
+            <div className="mono text-3xl sm:text-4xl font-medium tracking-[0.2em] text-(--color-brand2) select-all">{formatCode(roomCode)}</div>
+            <div className="text-xs font-semibold text-(--color-mut)  mt-4 mb-2">Or share the link</div>
+            <div className="mono text-xs sm:text-sm break-all bg-(--color-panel2) border border-(--color-line) rounded-xl p-3 select-all">{joinLink}</div>
             <div className="flex gap-2 mt-3 flex-wrap">
               <button className="btn btn-primary" onClick={copyLink}>{linkCopied ? 'Copied' : 'Copy link'}</button>
               <button className="btn btn-danger" onClick={endSession}>End session</button>
             </div>
-            <p className="text-xs text-[--color-mut] mt-3">Anyone with the code can <i>ask</i> to join - nobody gets in without your approval, and nothing transfers until you send it.</p>
+            <p className="text-xs text-(--color-mut) mt-3">Anyone with the code can ask to join. Nobody gets in without your approval, and nothing transfers until you send it.</p>
           </div>
           <div className="self-center"><Qr value={joinLink} /></div>
         </div>
       </Card>
 
       {pending && (
-        <Card className="pulse-ring border-[--color-brand]">
+        <Card className="attention-panel border-(--color-brand)">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
             <div className="flex-1">
               <div className="font-semibold text-lg">Join request</div>
-              <p className="text-sm text-[--color-mut]"><b className="text-white">{pending.name}</b> is asking to connect. Only approve if you just shared the code with them.</p>
+              <p className="text-sm text-(--color-mut)"><b className="text-white">{pending.name}</b> is asking to connect. Only approve if you just shared the code with them.</p>
             </div>
             <div className="flex gap-2">
               <button className="btn btn-ok" onClick={() => pending.resolve(true)}>Approve</button>
@@ -193,20 +194,20 @@ export function Host({ roomCode }: { roomCode: string }) {
       )}
 
       <Card>
-        <div className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider mb-3">Connected ({guests.length})</div>
+        <div className="text-xs font-semibold text-(--color-mut)  mb-3">Connected ({guests.length})</div>
         {guests.length === 0 ? (
           <>
-            <p className="text-sm text-[--color-mut]">Waiting for someone to join&hellip; keep this tab open.</p>
+            <p className="text-sm text-(--color-mut)">Waiting for someone to join&hellip; keep this tab open.</p>
             <Diag get={() => roomRef.current?.diagnostics() ?? null} />
           </>
         ) : (
           <ul className="space-y-3">
             {guests.map(p => (
               <li key={p.id} className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-[--color-brand] flex items-center justify-center font-bold">{p.name.slice(0, 1).toUpperCase()}</div>
+                <div className="w-9 h-9 rounded-full bg-(--color-brand) flex items-center justify-center font-medium">{p.name.slice(0, 1).toUpperCase()}</div>
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold truncate">{p.name}</div>
-                  <div className="text-xs text-[--color-mut]">verification code <span className="mono text-[--color-brand2] text-sm">{p.code}</span> - read it to them and check theirs matches</div>
+                  <div className="text-xs text-(--color-mut)">verification code <span className="mono text-(--color-brand2) text-sm">{p.code}</span> - read it to them and check theirs matches</div>
                 </div>
                 {peerMutual(p)
                   ? <span className="pill pill-ok">code confirmed</span>
@@ -220,52 +221,52 @@ export function Host({ roomCode }: { roomCode: string }) {
       </Card>
 
       <Card>
-        <div className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider mb-3">Send files</div>
+        <div className="text-xs font-semibold text-(--color-mut)  mb-3">Send files</div>
         <label
-          className={`block border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-colors ${drag ? 'border-[--color-brand] bg-[rgba(109,92,255,.08)]' : 'border-[--color-line] hover:border-[--color-brand]'}`}
+          className={`drop-zone block border border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${drag ? 'border-(--color-brand2) bg-(--color-panel2)' : 'border-(--color-line) hover:border-(--color-brand2)'}`}
           onDragOver={e => { e.preventDefault(); setDrag(true) }}
           onDragLeave={() => setDrag(false)}
           onDrop={e => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files) }}
         >
-          <input type="file" multiple className="hidden" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
-          <div className="text-3xl mb-2">&#128228;</div>
+          <input type="file" multiple className="sr-only" aria-label="Choose files to send" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
+          <div className="flex justify-center mb-3 text-(--color-mut)"><Icon name="send" /></div>
           <div className="font-semibold">Drop files here or tap to choose</div>
-          <div className="text-xs text-[--color-mut] mt-1">Up to {formatBytes(MAX_FILE_BYTES)} per file - files stay on your device until a peer is approved</div>
+          <div className="text-xs text-(--color-mut) mt-1">Up to {formatBytes(MAX_FILE_BYTES)} per file - files stay on your device until a peer is approved</div>
         </label>
         {picked.length > 0 && (
           <div className="mt-4 space-y-2">
             {picked.map((f, i) => (
-              <div key={i} className="flex items-center gap-3 text-sm bg-[--color-panel2] rounded-xl px-3 py-2">
+              <div key={i} className="flex items-center gap-3 text-sm bg-(--color-panel2) rounded-xl px-3 py-2">
                 <span className="truncate flex-1">{f.name}</span>
-                <span className="text-[--color-mut] shrink-0">{formatBytes(f.size)}</span>
-                <button className="text-[--color-mut] hover:text-white" onClick={() => setPicked(p => p.filter((_, j) => j !== i))} aria-label="remove">&#10005;</button>
+                <span className="text-(--color-mut) shrink-0">{formatBytes(f.size)}</span>
+                <button className="text-(--color-mut) hover:text-white" onClick={() => setPicked(p => p.filter((_, j) => j !== i))} aria-label="remove">&#10005;</button>
               </div>
             ))}
             <button className="btn btn-primary w-full mt-2" onClick={sendAll} disabled={guests.filter(peerMutual).length === 0}>
               Send {picked.length} file{picked.length > 1 ? 's' : ''} to {guests.filter(peerMutual).length || 'no'} verified recipient{guests.filter(peerMutual).length === 1 ? '' : 's'}
             </button>
             {guests.length > 0 && guests.filter(peerMutual).length === 0 && (
-              <p className="text-xs text-[--color-warn] mt-2">Compare the 6-digit verification code with your recipient (call or another chat) and press "Codes match". Nothing can be sent until both sides confirm - the comparison protects against interception.</p>
+              <p className="text-xs text-(--color-warn) mt-2">Compare the 6-digit verification code with your recipient (call or another chat) and press "Codes match". Nothing can be sent until both sides confirm - the comparison protects against interception.</p>
             )}
           </div>
         )}
         {outgoing.length > 0 && (
           <div className="mt-4 space-y-3">
-            <div className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider">Transfers</div>
+            <div className="text-xs font-semibold text-(--color-mut) ">Transfers</div>
             {outgoing.map((o, i) => (
               <div key={i} className="text-sm space-y-1">
                 <div className="flex justify-between gap-3">
-                  <span className="truncate">{o.meta.name} <span className="text-[--color-mut]">&rarr; {o.targetName}</span></span>
+                  <span className="truncate">{o.meta.name} <span className="text-(--color-mut)">&rarr; {o.targetName}</span></span>
                   {o.status === 'done' ? <span className="pill pill-ok shrink-0">sent</span>
                     : o.status === 'failed' ? <span className="pill pill-bad shrink-0">failed</span>
                     : o.status === 'declined' ? <span className="pill pill-warn shrink-0">declined</span>
                     : o.status === 'waiting' ? <span className="pill pill-warn shrink-0">waiting for them to accept</span>
-                    : <span className="text-[--color-mut] shrink-0">{Math.round(o.progress * 100)}%</span>}
+                    : <span className="text-(--color-mut) shrink-0">{Math.round(o.progress * 100)}%</span>}
                 </div>
                 {o.status === 'sending' && <ProgressBar value={o.progress} />}
                 {o.status === 'sending' && <Rate size={o.meta.size} progress={o.progress} startedAt={o.startedAt} />}
-                {o.status === 'waiting' && <div className="text-xs text-[--color-mut]">{formatBytes(o.meta.size)} &middot; nothing is sent until they accept</div>}
-                {o.error && <div className="text-xs text-[--color-bad]">{o.error}</div>}
+                {o.status === 'waiting' && <div className="text-xs text-(--color-mut)">{formatBytes(o.meta.size)} &middot; nothing is sent until they accept</div>}
+                {o.error && <div className="text-xs text-(--color-bad)">{o.error}</div>}
               </div>
             ))}
           </div>
@@ -273,13 +274,13 @@ export function Host({ roomCode }: { roomCode: string }) {
       </Card>
 
       <Card>
-        <div className="text-xs font-semibold text-[--color-mut] uppercase tracking-wider mb-3">Text</div>
+        <div className="text-xs font-semibold text-(--color-mut)  mb-3">Text</div>
         <div className="space-y-2 mb-3 max-h-56 overflow-y-auto">
-          {chat.length === 0 && <p className="text-sm text-[--color-mut]">Text you send appears as plain text only - no links auto-open, no formatting, no scripts.</p>}
+          {chat.length === 0 && <p className="text-sm text-(--color-mut)">Text you send appears as plain text only - no links auto-open, no formatting, no scripts.</p>}
           {chat.map(m => (
-            <div key={m.id} className={`text-sm rounded-xl px-3 py-2 max-w-[85%] whitespace-pre-wrap break-words ${m.name === 'You' ? 'bg-[rgba(109,92,255,.16)] ml-auto' : 'bg-[--color-panel2]'}`}>
+            <div key={m.id} className={`text-sm rounded-xl px-3 py-2 max-w-[85%] whitespace-pre-wrap break-words ${m.name === 'You' ? 'bg-[rgba(109,92,255,.16)] ml-auto' : 'bg-(--color-panel2)'}`}>
               <div className="flex items-center justify-between gap-2 mb-0.5">
-                <span className="text-xs text-[--color-mut]">{m.name}</span>
+                <span className="text-xs text-(--color-mut)">{m.name}</span>
                 {m.name !== 'You' && <CopyButton text={m.text} />}
               </div>
               {m.text}
@@ -287,7 +288,7 @@ export function Host({ roomCode }: { roomCode: string }) {
           ))}
         </div>
         <div className="flex gap-2">
-          <input className="field" placeholder="Type a message&hellip;" value={text} maxLength={MAX_TEXT_CHARS}
+          <input className="field" aria-label="Message" placeholder="Type a message" value={text} maxLength={MAX_TEXT_CHARS}
             onChange={e => setText(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') sendText() }} />
           <button className="btn btn-primary" onClick={sendText} disabled={!text.trim() || guests.filter(peerMutual).length === 0}>Send</button>

@@ -10,7 +10,7 @@ export function Diag({ get }: { get: () => Diagnostics | null }) {
   }, [get])
   if (!d) return null
   return (
-    <p className="text-xs text-[--color-mut] mono">
+    <p className="text-xs text-(--color-mut) mono">
       Relays reachable: {d.relaysOpen}/{d.relaysTotal} &middot; status: {d.stage}{d.error ? ` \u00b7 last error: ${d.error}` : ''}
     </p>
   )
