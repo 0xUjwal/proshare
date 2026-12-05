@@ -37,8 +37,8 @@ forward encrypted traffic when a network blocks the direct route.
   unreviewed cryptography. SHA-256 per file remains as the end-to-end integrity check.
   A configured TURN relay can forward ciphertext when direct connectivity fails.
   TURN does not receive the application encryption keys.
-- **Nostr relays for discovery only.** Peers find each other through public
-  [Nostr](https://nostr.com) relays using [Trystero](https://github.com/dmotz/trystero)
+- **MQTT brokers for discovery only.** Peers find each other through public
+  MQTT brokers using [Trystero](https://github.com/dmotz/trystero)
   (MIT). Connection setup passes these relays in readable form: relays - and anyone
   who guesses a live code - can see connection metadata (IP addresses, timing, the
   room tag). File contents are end-to-end encrypted; an active attacker tampering
@@ -103,7 +103,7 @@ Open `#/devices` on both devices.
 - **Nearby:** devices behind the same router (same public IPv4) find each other with no code. The room name is a hash of that IP. Each pair must still compare a 6-digit code before anything is sent, because other people on the same network (an office, a cafe) land in the same room.
 - **Paired:** pair once through the 6-digit Send/Receive flow, then press "Remember this device". Both browsers keep a random 256-bit secret in localStorage. The relay room and a handshake MAC derive from it, so only the two paired browsers connect, with no code compare, on any network.
 - TURN fallback is shared by Send, Receive, and My devices. See configuration below.
-- Limits: the pair secret sits in localStorage (clearing site data unpairs; XSS would expose it). Discovery uses a public IP lookup (ipify) and public Nostr relays for signalling. Not independently audited.
+- Limits: the pair secret sits in localStorage (clearing site data unpairs; XSS would expose it). Discovery uses a public IP lookup (ipify) and public MQTT brokers for signalling. Not independently audited.
 
 
 ## Cross-network relay configuration

@@ -88,7 +88,14 @@ export function Join({ roomCode }: { roomCode: string }) {
       // if nobody is hosting the code at all, say so instead of hanging quietly.
       const t = setTimeout(() => setPhase(p => (p === 'connecting' ? 'waiting' : p)), 4000)
       const t2 = setTimeout(() => { if (!/delivered/.test(room.diagnostics().stage)) setNoHostHint(true) }, 12000)
-      timers.current = [t, t2]
+      const discoveryTimeout = setTimeout(() => {
+        if (attempt.current !== currentAttempt || room.diagnostics().stage !== 'looking for the other device') return
+        room.leave()
+        roomRef.current = null
+        setJoinErr('No connection to the sender after 60 seconds. Check that the sender still has this room open, then retry.')
+        setPhase('failed')
+      }, 60_000)
+      timers.current = [t, t2, discoveryTimeout]
     } catch {
       if (attempt.current === currentAttempt) { setJoinErr('Could not start the connection. Try again.'); setPhase('failed') }
     }
@@ -154,7 +161,7 @@ export function Join({ roomCode }: { roomCode: string }) {
         <h2 className="text-xl font-medium">{delivered ? 'Waiting for the sender to approve you\u2026' : phase === 'connecting' ? 'Opening a secure channel\u2026' : 'Looking for the sender\u2026'}</h2>
         <p className="text-(--color-mut) max-w-sm text-sm">
           {noHostHint && !delivered
-            ? 'No open room found for this code yet. It may have been closed, not started, or the code may be mistyped. Still checking - if the sender opens the room, you will connect automatically.'
+            ? 'Still trying to reach the sender. Check that both devices show the same room code and keep both tabs open.'
             : 'Keep this tab open. If the sender doesn\'t see your request, double-check the code with them.'}
         </p>
         <Diag get={() => roomRef.current?.diagnostics() ?? null} />

@@ -13,10 +13,10 @@
 //    size must be within limits) as defense in depth.
 //  - TURN can forward encrypted traffic when direct ICE connectivity fails.
 //    Content remains protected by both DTLS and the application AEAD layer.
-//  - Signaling itself (SDP offers/answers) passes public Nostr relays in
+//  - Signaling itself (SDP offers/answers) passes public MQTT brokers in
 //    readable form: relays and anyone who guesses a live code can see
 //    connection metadata (IPs, timing). Never file contents.
-import { joinRoom, selfId, getRelaySockets, type MessageAction, type Room } from 'trystero'
+import { joinRoom, selfId, getRelaySockets, defaultRelayUrls, type MessageAction, type Room } from '@trystero-p2p/mqtt'
 import { deriveSessionKeys, exportPub, generateKxPair, open, seal, sha256Hex, type SessionKeys } from './crypto'
 import { ContentReceiver, ContentSender, CHUNK_BYTES, chunkCount, MAX_WIRE_BYTES, newGate, type ConfirmGate, type FileMeta } from './transfer'
 import { MAX_TEXT_CHARS } from './files'
@@ -41,19 +41,8 @@ export async function loadIceServers(onWarning?: (message: string) => void): Pro
   return result.servers
 }
 
-// Rendezvous relays. Trystero's default is a fixed shuffle of 5 public relays
-// for every app id; on 2 Nov 2026 several of those (stakey rate-limited,
-// hackshed/flashapp refused connections) were unhealthy, so everyone shared a
-// mostly-dead set. These six accepted connections and relayed an event in a
-// simple probe that day (not a rigorous health check). Signaling only - never carries contents.
-export const RELAY_URLS = [
-  'wss://relay.aarpia.com',
-  'wss://nostr.chaima.info',
-  'wss://relay.nostr.dev.br',
-  'wss://nostrcity-club.fly.dev',
-  'wss://nostr.christiansass.de',
-  'wss://bendernostur.duckdns.org:8443',
-]
+// Subscribe on every broker so a device can use any endpoint shared with its peer.
+const RELAY_URLS = defaultRelayUrls
 
 export interface Diagnostics { relaysOpen: number; relaysTotal: number; stage: string; error: string | null }
 export type Role = 'host' | 'guest'
